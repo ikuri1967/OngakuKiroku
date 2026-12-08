@@ -10,6 +10,7 @@
 #import "NSBundle+LoginItem.h"
 #import "AppDelegate.h"
 #import <SAMKeychain/SAMKeychain.h>
+#import "ListenBrainzCompatible.h"
 
 @interface GeneralPreferenceController ()
 
@@ -70,28 +71,20 @@
     else {
         _apikey.stringValue = @"";
     }
-    bool laccountsexist = [self haslAPIKey];
+    NSDictionary *account = OKListenAccount();
+    BOOL laccountsexist = account != nil;
     _lsaveButton.enabled = !laccountsexist;
     _lapikey.enabled = !laccountsexist;
+    _lserverurl.enabled = !laccountsexist;
     _lclearButton.enabled = laccountsexist;
-    if (laccountsexist) {
-        _lapikey.stringValue = [SAMKeychain passwordForService:[NSString stringWithFormat:@"%@ - ListenBrainz", NSBundle.mainBundle.infoDictionary[@"CFBundleName"]] account:@"defaultAccount"];
-    }
-    else {
-        _lapikey.stringValue = @"";
-    }
+    _lserverurl.stringValue = account[@"root"] ?: @"";
+    _lapikey.stringValue = @"";
 }
 
 - (bool)hasAPIKey {
     NSArray *accounts = [SAMKeychain accountsForService:[NSString stringWithFormat:@"%@", NSBundle.mainBundle.infoDictionary[@"CFBundleName"]]];
     return accounts.count > 0;
 }
-
-- (bool)haslAPIKey {
-    NSArray *accounts = [SAMKeychain accountsForService:[NSString stringWithFormat:@"%@ - ListenBrainz", NSBundle.mainBundle.infoDictionary[@"CFBundleName"]]];
-    return accounts.count > 0;
-}
-
 
 - (void)saveAccountToKeychain:(NSString *)apiKey {
     if (_apikey.stringValue.length == 0) {
@@ -114,25 +107,29 @@
     [self removeAccountFromKeychain];
 }
 
-- (void)savelAccountToKeychain:(NSString *)apiKey {
-    if (_lapikey.stringValue.length == 0) {
-        [self showsheetmessage:@"Invalid API Key" explaination:@"Please specify a valid API key and try again" window:self.view.window];
+- (IBAction)savelAccount:(id)sender {
+    if (OKListenAccount()) return;
+    NSString *root = OKListenRoot(_lserverurl.stringValue);
+    NSString *token = [_lapikey.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!root || !OKListenToken(token)) {
+        [self showsheetmessage:@"Invalid API settings" explaination:@"Enter an HTTPS API root and a valid API key." window:self.view.window];
         return;
     }
-    [SAMKeychain setPassword:apiKey forService:[NSString stringWithFormat:@"%@ - ListenBrainz", NSBundle.mainBundle.infoDictionary[@"CFBundleName"]] account:@"defaultAccount"];
+    NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"root":root, @"token":token} options:0 error:NULL];
+    NSString *stored = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+    if (!stored || ![SAMKeychain setPassword:stored forService:OKListenService() account:@"defaultAccount"]) {
+        [self showsheetmessage:@"Keychain error" explaination:@"Could not save the API settings." window:self.view.window];
+        return;
+    }
     [self setAccountButtonState];
 }
-- (void)removelAccountFromKeychain {
-    [SAMKeychain deletePasswordForService:[NSString stringWithFormat:@"%@ - ListenBrainz", NSBundle.mainBundle.infoDictionary[@"CFBundleName"]] account:@"defaultAccount"];
-    [self setAccountButtonState];
-}
-
-- (IBAction)savelAccount:(id)sender {
-    [self savelAccountToKeychain:_lapikey.stringValue];
-}
-
 - (IBAction)clearlAccount:(id)sender {
-    [self removeAccountFromKeychain];
+    // Disable sending before removing the account. Never clear the Maloja key.
+    [NSUserDefaults.standardUserDefaults setBool:NO forKey:@"enablelistenbrainz"];
+    if (![SAMKeychain deletePasswordForService:OKListenService() account:@"defaultAccount"]) {
+        [self showsheetmessage:@"Keychain error" explaination:@"Could not clear the API settings." window:self.view.window];
+    }
+    [self setAccountButtonState];
 }
 
 - (void)showsheetmessage:(NSString *)message

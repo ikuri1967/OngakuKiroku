@@ -1,0 +1,5 @@
+# ListenBrainz-compatible API
+
+In Preferences select Music/iTunes, disable Maloja, enter the HTTPS API root (e.g. `https://example.org/MyLast.fm/api/`), enter the API token, click Save, then enable ListenBrainz-compatible Scrobbling. For official ListenBrainz enter `https://api.listenbrainz.org/` explicitly. The root and token are stored together in Keychain under a new service; existing official ListenBrainz users must re-enter their settings. Clear disables sending and removes only this account. No redirects are followed. TLS verification remains enabled. The official updater is disconnected from the main menu and preferences and its feed is removed. Music playback detection and timing are unchanged. No retry queue is added.
+
+Before committing, run `bash tests/precommit-listenbrainz.sh`, then launch the build, check Preferences, test saving/clearing and persistence, confirm playback on Music.app and successful single submission to the intended server, check playing_now does not add a history row, and confirm no credentials are logged or forwarded. Do not enter real tokens into test source or commit them.

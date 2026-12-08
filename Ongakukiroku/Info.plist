@@ -37,11 +37,5 @@
 	<string>NSApplication</string>
 	<key>NSUIElement</key>
 	<string>1</string>
-	<key>SUEnableSystemProfiling</key>
-	<true/>
-	<key>SUFeedURL</key>
-	<string>https://updates.malupdaterosx.moe/ongakukiroku/profileInfo.php</string>
-	<key>SUPublicDSAKeyFile</key>
-	<string>dsa_pub.pem</string>
 </dict>
 </plist>

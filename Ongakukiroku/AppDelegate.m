@@ -15,7 +15,7 @@
 #import <SAMKeychain/SAMKeychain.h>
 #import <MASPreferences/MASPreferences.h>
 #import "GeneralPreferenceController.h"
-#import "SoftwareUpdatesPref.h"
+#import "ListenBrainzCompatible.h"
 #import "MusicTrack.h"
 
 @interface AppDelegate ()
@@ -52,8 +52,12 @@
 
 - (void) awakeFromNib {
     _manager = [SharedHTTPManager httpmanager];
-    _lmanager = [SharedHTTPManager httpmanager];
-    _lmanager.requestSerializer = [AFJSONRequestSerializer serializer];
+    // Separate sessions: never share ListenBrainz authorization with Maloja.
+    _lmanager = [AFHTTPSessionManager manager];
+    _lmanager.responseSerializer = [AFJSONResponseSerializer serializer];
+    [_lmanager setTaskWillPerformHTTPRedirectionBlock:^NSURLRequest *(NSURLSession *session, NSURLSessionTask *task, NSURLResponse *response, NSURLRequest *request) {
+        return nil; // Never forward credentials to a redirect target.
+    }];
     _privateQueue = dispatch_queue_create("moe.malupdaterosx.ongakukiroku", DISPATCH_QUEUE_CONCURRENT);
     
     
@@ -89,9 +93,7 @@
     if (!_preferencesWindowController)
     {
         NSViewController *generalViewController = [[GeneralPreferenceController alloc] init];
-        NSViewController *suViewController = [[SoftwareUpdatesPref alloc] init];
-        NSArray *controllers;
-        controllers = @[generalViewController,suViewController];
+        NSArray *controllers = @[generalViewController];
         _preferencesWindowController = [[MASPreferencesWindowController alloc] initWithViewControllers:controllers];
     }
     return _preferencesWindowController;
@@ -345,20 +347,35 @@
 }
 
 - (void)lscrobble:(NSString *)title artist:(NSString *)artist album:album pos:(float)pos scrobbling:(bool)isscrobbling {
-    [_lmanager.requestSerializer setValue:[NSString stringWithFormat:@"Token %@", [SAMKeychain passwordForService:[NSString stringWithFormat:@"%@ - ListenBrainz", NSBundle.mainBundle.infoDictionary[@"CFBundleName"]] account:@"defaultAccount"]] forHTTPHeaderField:@"Authorization"];
-    [_lmanager POST:@"https://api.listenbrainz.org/1/submit-listens" parameters:@{@"listen_type" : isscrobbling ? @"single" : @"playing_now", @"payload" : isscrobbling ? @[@{@"listened_at" : @(NSDate.date.timeIntervalSince1970), @"track_metadata" : @{@"artist_name" : artist, @"track_name" : title, @"release_name" : album }}] : @[@{@"track_metadata" : @{@"artist_name" : artist, @"track_name" : title, @"release_name" : album }}]} progress:nil success:^(NSURLSessionDataTask * _Nonnull task, id  _Nullable responseObject) {
+    NSDictionary *account = OKListenAccount();
+    NSDictionary *payload = OKListenPayload(title, artist, album, isscrobbling, NSDate.date.timeIntervalSince1970);
+    if (!account || !payload) {
+        NSLog(@"ListenBrainz-compatible submission skipped: missing account or track metadata");
+        return;
+    }
+    NSString *endpoint = [account[@"root"] stringByAppendingString:@"1/submit-listens"];
+    AFJSONRequestSerializer *serializer = [AFJSONRequestSerializer serializer];
+    [serializer setValue:[NSString stringWithFormat:@"Token %@", account[@"token"]] forHTTPHeaderField:@"Authorization"];
+    NSError *requestError = nil;
+    NSMutableURLRequest *request = [serializer requestWithMethod:@"POST" URLString:endpoint parameters:payload error:&requestError];
+    if (!request || requestError) {
+        NSLog(@"ListenBrainz-compatible submission could not create request");
+        return;
+    }
+    MusicTrack *submittedTrack = _queuedtrack;
+    NSURLSessionDataTask *task = [_lmanager dataTaskWithRequest:request uploadProgress:nil downloadProgress:nil completionHandler:^(NSURLResponse *response, id responseObject, NSError *error) {
+        if (error || ![response isKindOfClass:NSHTTPURLResponse.class] || ((NSHTTPURLResponse *)response).statusCode != 200 || ![responseObject isKindOfClass:NSDictionary.class] || ![responseObject[@"status"] isEqual:@"ok"]) {
+            NSLog(@"ListenBrainz-compatible submission unsuccessful (HTTP %ld)", (long)([response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)response).statusCode : 0));
+            return;
+        }
         if (isscrobbling) {
+            submittedTrack.scrobbled = YES;
             NSLog(@"Scrobble Successful: %@ - %@", title, artist);
-            _queuedtrack.scrobbled = YES;
+        } else {
+            NSLog(@"Now Playing Successful: %@ - %@", title, artist);
         }
-        else {
-            NSLog(@"Set as Mow Playing: %@ - %@", title, artist);
-        }
-    } failure:^(NSURLSessionDataTask * _Nullable task, NSError * _Nonnull error) {
-        NSLog(@"Scrobble Unsuccessful: %@", error.localizedDescription);
-        NSString* errResponse = [[NSString alloc] initWithData:(NSData *)error.userInfo[AFNetworkingOperationFailingURLResponseDataErrorKey] encoding:NSUTF8StringEncoding];
-       NSLog(@"%@",errResponse);
     }];
+    [task resume];
 }
 
 - (bool)checkedScrobbled:(NSString *)title artist:(NSString *)artist album:(NSString *)album {
@@ -392,7 +409,6 @@
 
 - (bool)hasAPIKey {
     NSArray *accounts = [SAMKeychain accountsForService:[NSString stringWithFormat:@"%@", NSBundle.mainBundle.infoDictionary[@"CFBundleName"]]];
-    NSArray *laccounts = [SAMKeychain accountsForService:[NSString stringWithFormat:@"%@ - ListenBrainz", NSBundle.mainBundle.infoDictionary[@"CFBundleName"]]];
-    return accounts.count > 0 | laccounts.count > 0;
+    return accounts.count > 0 || OKListenAccount() != nil;
 }
 @end

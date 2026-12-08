@@ -21,11 +21,6 @@
                 <outlet property="titleMenuItem" destination="moa-mf-onp" id="Ff5-kB-bc2"/>
             </connections>
         </customObject>
-        <customObject id="Fcq-Lt-lSL" customClass="SUUpdater">
-            <connections>
-                <outlet property="delegate" destination="QFQ-nV-jdG" id="xdR-ci-sDN"/>
-            </connections>
-        </customObject>
         <customObject id="YLy-65-1bz" customClass="NSFontManager"/>
         <menu title="Main Menu" systemMenu="main" id="AYu-sK-qS6">
             <items>
@@ -695,12 +690,6 @@
                     <modifierMask key="keyEquivalentModifierMask"/>
                     <connections>
                         <action selector="showabout:" target="Voe-Tx-rLC" id="WxA-dT-WY1"/>
-                    </connections>
-                </menuItem>
-                <menuItem title="Check for Updates…" id="QFQ-nV-jdG">
-                    <modifierMask key="keyEquivalentModifierMask"/>
-                    <connections>
-                        <action selector="checkForUpdates:" target="Fcq-Lt-lSL" id="LOb-YD-GTy"/>
                     </connections>
                 </menuItem>
                 <menuItem title="Preferences" id="dtv-VL-zgF">
